@@ -13,6 +13,7 @@ import { TDomainCron, TDomainQueue } from "./lib/jobs";
 import { TDomainKeyStore } from "./lib/key-store";
 import { PamModule, PamProjectRoles } from "./pam/pam/ce/module";
 import { AccessControlModule } from "./platform/access-control/ce/module";
+import { AccessControlEeModule } from "./platform/access-control/ee/module";
 import { BillingEeModule } from "./platform/billing/ee/module";
 import { BlocklistEeModule } from "./platform/blocklist/ee/module";
 import { EventsModule } from "./platform/events/ce/module";
@@ -23,6 +24,7 @@ import { KmsCoreEeModule } from "./platform/kms-core/ee/module";
 import { InstanceFeature, LicenseModule, PlanFeature } from "./platform/license/ce/module";
 import { LicenseEeModule } from "./platform/license/ee/module";
 import { OrganizationsModule } from "./platform/organizations/ce/module";
+import { OrganizationsEeModule } from "./platform/organizations/ee/module";
 import { ProjectsModule, TProjectAccessListener } from "./platform/projects/ce/module";
 import { SecretsModule } from "./secrets-manager/secrets/ce/module";
 
@@ -120,6 +122,22 @@ export const startStandaloneKmsCore = async ({
   return kmsCore;
 };
 
+// Organizations' EE routers, reached here since code outside a domain never imports ee/.
+export {
+  OrganizationsEeAuditEvent,
+  OrganizationsEeTelemetryEvent,
+  registerEmailDomainRouter,
+  registerOrgGroupRouter,
+  registerOrgRoleRouter,
+  registerSubOrgRouter,
+  SubOrgOrderBy
+} from "./platform/organizations/ee/module";
+export type {
+  TOrganizationsEeAuditLog,
+  TOrganizationsEeTelemetry,
+  TSubOrgService
+} from "./platform/organizations/ee/module";
+
 // Billing is EE only, with no ce/module, so routes/index.ts reaches its routers here.
 export { registerBillingRouter } from "./platform/billing/ee/router/billing-router";
 export { registerOrgPlanRouter } from "./platform/billing/ee/router/org-plan-router";
@@ -192,6 +210,7 @@ export const createDomains = async (deps: TDomainDeps) => {
     // Marker off in tests so a grant change shows up on the very next request.
     cacheMarkerTtlSeconds: deps.envConfig.isTestMode ? 0 : undefined
   });
+  const accessControlEe = new AccessControlEeModule({ db: deps.db });
   const organizations = new OrganizationsModule({
     db: deps.db,
     actorGrantsService: accessControl.actorGrantsService,
@@ -204,6 +223,14 @@ export const createDomains = async (deps: TDomainDeps) => {
     actorOrgCacheTtlSeconds: deps.envConfig.isTestMode ? 0 : undefined
   });
   const { organizationsService } = organizations;
+  const organizationsEe = new OrganizationsEeModule({
+    db: deps.db,
+    orgPermissionService: organizations.orgPermissionService,
+    licenseService: license.licenseService,
+    groupManagementService: accessControlEe.groupManagementService,
+    actorContextService: organizations.actorContextService,
+    membershipService: accessControl.membershipService
+  });
   const projects = new ProjectsModule({
     db: deps.db,
     keyStore: deps.keyStore,
@@ -271,6 +298,7 @@ export const createDomains = async (deps: TDomainDeps) => {
 
   return {
     accessControl,
+    accessControlEe,
     events,
     license,
     billing,
@@ -280,6 +308,7 @@ export const createDomains = async (deps: TDomainDeps) => {
     externalKms,
     instanceConfigCore,
     organizations,
+    organizationsEe,
     projects,
     secrets,
     pam,
