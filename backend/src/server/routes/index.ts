@@ -1263,6 +1263,7 @@ export const registerRoutes = async (
   });
 
   const membershipIdentityService = membershipIdentityServiceFactory({
+    orgMembershipService: domains.organizations.orgMembershipService,
     membershipService: domains.accessControl.membershipService,
     orgPermissionService,
     projectPermissionService,
@@ -1700,6 +1701,7 @@ export const registerRoutes = async (
   const certificatePolicyDAL = certificatePolicyDALFactory(db);
 
   const orgService = orgServiceFactory({
+    orgMembershipService: domains.organizations.orgMembershipService,
     membershipService: domains.accessControl.membershipService,
     instanceConfigService,
     orgPermissionService,
@@ -1708,7 +1710,6 @@ export const registerRoutes = async (
     orgInviteQuota,
     auditLogSettingsService,
     userAliasDAL,
-    identityMetadataDAL,
     secretV2BridgeDAL,
     licenseService,
     usageMeteringService,
