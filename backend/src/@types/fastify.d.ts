@@ -73,7 +73,6 @@ import { TPkiInstallationServiceFactory } from "@app/ee/services/pki-discovery/p
 import { TPkiScepServiceFactory } from "@app/ee/services/pki-scep/pki-scep-service";
 import { TProjectEventsService } from "@app/ee/services/project-events/project-events-service";
 import { TProjectEventsSSEService } from "@app/ee/services/project-events/project-events-sse-service";
-import { TProjectTemplateServiceFactory } from "@app/ee/services/project-template/project-template-types";
 import { TProxiedServiceServiceFactory } from "@app/ee/services/proxied-service/proxied-service-service";
 import { TRelayServiceFactory } from "@app/ee/services/relay/relay-service";
 import { TResourceAuthMethodServiceFactory } from "@app/ee/services/resource-auth-method/resource-auth-method-service";
@@ -471,7 +470,6 @@ declare module "fastify" {
     cmek: TCmekServiceFactory;
     migration: TExternalMigrationServiceFactory;
     externalGroupOrgRoleMapping: TExternalGroupOrgRoleMappingServiceFactory;
-    projectTemplate: TProjectTemplateServiceFactory;
     totp: TTotpServiceFactory;
     webAuthn: TWebAuthnServiceFactory;
     mfaRecoveryCode: TMfaRecoveryCodeServiceFactory;
