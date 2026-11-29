@@ -245,7 +245,6 @@ import { registerOauthServerMetadataRouter } from "@app/server/routes/v1/oauth-r
 import { accessTokenQueueServiceFactory } from "@app/services/access-token-queue/access-token-queue";
 import { accountRecoveryServiceFactory } from "@app/services/account-recovery/account-recovery-service";
 import { additionalPrivilegeDALFactory } from "@app/services/additional-privilege/additional-privilege-dal";
-import { additionalPrivilegeServiceFactory } from "@app/services/additional-privilege/additional-privilege-service";
 import { aiServiceFactory } from "@app/services/ai/ai-service";
 import { alertChannelDALFactory } from "@app/services/alert/alert-channel-dal";
 import { alertChannelMembershipDALFactory } from "@app/services/alert/alert-channel-membership-dal";
@@ -959,16 +958,6 @@ export const registerRoutes = async (
     membershipRoleDAL,
     licenseService
   });
-  const additionalPrivilegeService = additionalPrivilegeServiceFactory({
-    secretsPermissionService,
-    actorContextService,
-    identityDAL,
-    additionalPrivilegeDAL,
-    membershipDAL,
-    userDAL,
-    projectDAL
-  });
-
   const folderPermissionService = folderPermissionServiceFactory({
     secretsPermissionService,
     additionalPrivilegeDAL,
@@ -3132,7 +3121,6 @@ export const registerRoutes = async (
   });
 
   const convertorService = convertorServiceFactory({
-    additionalPrivilegeDAL,
     membershipDAL,
     projectDAL,
     groupDAL
@@ -5291,7 +5279,6 @@ export const registerRoutes = async (
     membershipIdentity: membershipIdentityService,
     membershipGroup: membershipGroupService,
     role: roleService,
-    additionalPrivilege: additionalPrivilegeService,
     folderPermission: folderPermissionService,
     identityProject: identityProjectService,
     convertor: convertorService,
