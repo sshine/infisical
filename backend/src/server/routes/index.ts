@@ -2545,6 +2545,7 @@ export const registerRoutes = async (
     applicationPermissionService,
     projectDAL,
     projectsService,
+    projectLifecycleService: domains.projects.projectLifecycleService,
     projectQueue: projectQueueService,
     secretValueTrackingService,
     userDAL,
