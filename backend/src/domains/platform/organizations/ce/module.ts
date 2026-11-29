@@ -9,6 +9,7 @@ import { BillableActorStore } from "./data-access/billable-actor-store";
 import { OrganizationStore } from "./data-access/organization-store";
 import { ActorContextService, TActorContextService } from "./services/actor-context/service";
 import { TOrganizationsStores } from "./services/dependencies";
+import { seatUsageCounters } from "./services/helpers/seat-usage-counters";
 import { OrgPermissionService, TOrgPermissionService } from "./services/org-permission/service";
 import { OrganizationsService, TOrganizationsService } from "./services/organizations/service";
 import { SsoSessionService, TSsoSessionService } from "./services/sso-session/service";
@@ -34,6 +35,7 @@ export type {
 } from "./services/dependencies";
 export type { TOrganizationsTransaction } from "./services/organizations/organizations-transaction";
 export type { TOrganizationsService } from "./services/organizations/service";
+export { seatUsageCounters } from "./services/helpers/seat-usage-counters";
 
 export type TOrganizationsDeps = {
   db: TDbClient;
@@ -51,6 +53,9 @@ export class OrganizationsModule {
   readonly ssoSessionService: TSsoSessionService;
 
   readonly actorContextService: TActorContextService;
+
+  // The seat meters, registered with License from domains.ts.
+  readonly usageCounters: ReturnType<typeof seatUsageCounters>;
 
   constructor({ db, actorGrantsService, roleService, actorOrgCacheTtlSeconds }: TOrganizationsDeps) {
     const connection = poolStoreConnection(db);
@@ -71,5 +76,6 @@ export class OrganizationsModule {
         locks
       }))
     );
+    this.usageCounters = seatUsageCounters(this.organizationsService);
   }
 }
