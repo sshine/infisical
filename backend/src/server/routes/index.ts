@@ -5465,7 +5465,7 @@ export const registerRoutes = async (
           { prefix: "/organizations" }
         );
         await v1Server.register(registerV1EERoutes);
-        await v1Server.register(registerV1Routes);
+        await v1Server.register(registerV1Routes, { domains });
       },
       { prefix: "/api/v1" }
     );
