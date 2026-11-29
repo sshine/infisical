@@ -9,11 +9,6 @@ import { WorkflowIntegration } from "../workflow-integration/workflow-integratio
 
 type TProjectActorInput = { projectId: string } & TActorInput;
 
-enum KmsType {
-  External = "external",
-  Internal = "internal"
-}
-
 enum CaStatus {
   ACTIVE = "active",
   DISABLED = "disabled",
@@ -185,16 +180,6 @@ export type TGetActivityTrendDTO = {
 } & TActorInput;
 
 export type TListProjectAlertsDTO = TProjectActorInput;
-
-export type TUpdateProjectKmsDTO = {
-  kms: { type: KmsType.Internal } | { type: KmsType.External; kmsId: string };
-} & TProjectActorInput;
-
-export type TLoadProjectKmsBackupDTO = {
-  backup: string;
-} & TProjectActorInput;
-
-export type TGetProjectKmsKey = TProjectActorInput;
 
 export type TListProjectCertificateTemplatesDTO = TProjectActorInput;
 

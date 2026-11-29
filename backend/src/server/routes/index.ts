@@ -182,11 +182,7 @@ import { pkiScepServiceFactory } from "@app/ee/services/pki-scep/pki-scep-servic
 import { scepTransactionDALFactory } from "@app/ee/services/pki-scep/pki-scep-transaction-dal";
 import { projectEventsServiceFactory } from "@app/ee/services/project-events/project-events-service";
 import { projectEventsSSEServiceFactory } from "@app/ee/services/project-events/project-events-sse-service";
-import { projectTemplateDALFactory } from "@app/ee/services/project-template/project-template-dal";
-import { projectTemplateGroupMembershipDALFactory } from "@app/ee/services/project-template/project-template-group-membership-dal";
-import { projectTemplateIdentityMembershipDALFactory } from "@app/ee/services/project-template/project-template-identity-membership-dal";
-import { projectTemplateServiceFactory } from "@app/ee/services/project-template/project-template-service";
-import { projectTemplateUserMembershipDALFactory } from "@app/ee/services/project-template/project-template-user-membership-dal";
+import { TProjectTemplateServiceFactory } from "@app/ee/services/project-template/project-template-types";
 import { proxiedServiceCredentialDALFactory } from "@app/ee/services/proxied-service/proxied-service-credential-dal";
 import { proxiedServiceDALFactory } from "@app/ee/services/proxied-service/proxied-service-dal";
 import { proxiedServiceServiceFactory } from "@app/ee/services/proxied-service/proxied-service-service";
@@ -812,10 +808,6 @@ export const registerRoutes = async (
 
   const externalGroupOrgRoleMappingDAL = externalGroupOrgRoleMappingDALFactory(db);
 
-  const projectTemplateDAL = projectTemplateDALFactory(db);
-  const projectTemplateUserMembershipDAL = projectTemplateUserMembershipDALFactory(db);
-  const projectTemplateGroupMembershipDAL = projectTemplateGroupMembershipDALFactory(db);
-  const projectTemplateIdentityMembershipDAL = projectTemplateIdentityMembershipDALFactory(db);
   const resourceMetadataDAL = resourceMetadataDALFactory(db);
   const kmipClientDAL = kmipClientDALFactory(db);
   const kmipClientCertificateDAL = kmipClientCertificateDALFactory(db);
@@ -2213,17 +2205,13 @@ export const registerRoutes = async (
     certificateDAL
   });
 
-  const projectTemplateService = projectTemplateServiceFactory({
-    orgPermissionService,
-    licenseService,
-    projectTemplateDAL,
-    projectTemplateUserMembershipDAL,
-    projectTemplateGroupMembershipDAL,
-    projectTemplateIdentityMembershipDAL,
-    orgMembershipDAL,
-    groupDAL,
-    identityDAL
-  });
+  // Project create applies a template by name; the template itself is Projects' (EE).
+  const projectTemplateService: Pick<TProjectTemplateServiceFactory, "findProjectTemplateByName"> = {
+    findProjectTemplateByName: async (name, actor) =>
+      (await domains.projectsEe.projectTemplateService.getTemplateByName({ name, actor })) as Awaited<
+        ReturnType<TProjectTemplateServiceFactory["findProjectTemplateByName"]>
+      >
+  };
 
   const integrationAuthService = integrationAuthServiceFactory({
     secretsPermissionService,
@@ -2556,7 +2544,6 @@ export const registerRoutes = async (
     pkiAlertDAL,
     pkiCollectionDAL,
     keyStore,
-    kmsDataKeyService,
     kmsKeyService,
     certificateTemplateDAL,
     projectSlackConfigDAL,
@@ -5262,7 +5249,6 @@ export const registerRoutes = async (
     workflowIntegration: workflowIntegrationService,
     migration: migrationService,
     externalGroupOrgRoleMapping: externalGroupOrgRoleMappingService,
-    projectTemplate: projectTemplateService,
     totp: totpService,
     webAuthn: webAuthnService,
     mfaRecoveryCode: mfaRecoveryCodeService,
