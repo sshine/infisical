@@ -1,11 +1,11 @@
 import slugify from "@sindresorhus/slugify";
 import { z } from "zod";
 
-import { AccessScope, TemporaryPermissionMode } from "@app/db/schemas";
+import { TemporaryPermissionMode } from "@app/db/schemas";
+import { EntityNotFoundError, RuleViolationError } from "@app/domains/lib/errors";
 import { ProjectPermissionV2Schema } from "@app/domains/platform/projects/ce/module";
 import { PROJECT_USER_ADDITIONAL_PRIVILEGE } from "@app/lib/api-docs";
 import { ActorType, AuthMode } from "@app/lib/auth/actor-types";
-import { BadRequestError, NotFoundError } from "@app/lib/errors";
 import { ms } from "@app/lib/ms";
 import { alphaNumericNanoId } from "@app/lib/nanoid";
 import { readLimit, writeLimit } from "@app/server/config/rateLimiter";
@@ -14,7 +14,25 @@ import { slugSchema } from "@app/server/lib/schemas";
 import { verifyAuth } from "@app/server/plugins/auth/verify-auth";
 import { SanitizedUserProjectAdditionalPrivilegeSchema } from "@app/server/routes/sanitizedSchema/user-additional-privilege";
 
-export const registerUserAdditionalPrivilegeRouter = async (server: FastifyZodProvider) => {
+import { TProjectPrivilegeService } from "../services/project-privileges/service";
+
+export type TUserProjectPrivilegeRouterDeps = {
+  projectPrivilegeService: TProjectPrivilegeService;
+};
+
+// Mounted at /api/v1/user-project-additional-privilege.
+export const registerUserProjectPrivilegeRouter = async (
+  server: FastifyZodProvider,
+  { projectPrivilegeService }: TUserProjectPrivilegeRouterDeps
+) => {
+  // The privilege as the routes name it: a user's, with no approval behind it when it is about to change.
+  const findUserPrivilege = async (privilegeId: string) => {
+    const privilege = await projectPrivilegeService.findPrivilegeById(privilegeId);
+    if (!privilege.actorUserId)
+      throw new EntityNotFoundError({ message: `Privilege with id ${privilegeId} not found` });
+    return { ...privilege, actorUserId: privilege.actorUserId, projectId: privilege.projectId as string };
+  };
+
   server.route({
     url: "/",
     method: "POST",
@@ -57,31 +75,21 @@ export const registerUserAdditionalPrivilegeRouter = async (server: FastifyZodPr
     },
     onRequest: verifyAuth([AuthMode.JWT]),
     handler: async (req) => {
-      const { userId, membership } = await server.services.convertor.userMembershipIdToUserId(
-        req.body.projectMembershipId,
-        AccessScope.Project,
-        req.actor.orgId
-      );
-
-      const { additionalPrivilege: privilege } = await server.services.additionalPrivilege.createAdditionalPrivilege({
-        actor: req.actor,
-        scopeData: {
-          scope: AccessScope.Project,
-          projectId: membership.scopeProjectId as string,
-          orgId: req.actor.orgId
-        },
-        data: {
-          actorId: userId,
-          actorType: ActorType.USER,
-          ...req.body.type,
-          name: req.body.slug || slugify(alphaNumericNanoId(8)),
-          permissions: req.body.permissions
-        }
+      const { userId, projectId } = await projectPrivilegeService.findUserProjectMembership({
+        orgId: req.actor.orgId,
+        membershipId: req.body.projectMembershipId
       });
 
-      return {
-        privilege: { ...privilege, userId, projectId: membership.scopeProjectId as string, slug: privilege.name }
-      };
+      const privilege = await projectPrivilegeService.createPrivilege({
+        actor: req.actor,
+        projectId,
+        target: { type: ActorType.USER, id: userId },
+        name: req.body.slug || slugify(alphaNumericNanoId(8)),
+        permissions: req.body.permissions,
+        temporary: req.body.type
+      });
+
+      return { privilege: { ...privilege, userId, projectId, slug: privilege.name } };
     }
   });
 
@@ -130,56 +138,28 @@ export const registerUserAdditionalPrivilegeRouter = async (server: FastifyZodPr
     },
     onRequest: verifyAuth([AuthMode.JWT]),
     handler: async (req) => {
-      const data = await server.services.convertor.additionalPrivilegeIdToDoc(req.params.privilegeId);
-      if (!data.privilege.actorUserId)
-        throw new NotFoundError({ message: `Privilege with id ${req.params.privilegeId} not found` });
-
-      if (data.privilege.grantId) {
-        throw new BadRequestError({
+      const existing = await findUserPrivilege(req.params.privilegeId);
+      if (existing.grantId) {
+        throw new RuleViolationError({
           message: "Cannot update a privilege that was granted through an access approval request"
         });
       }
-
-      const isLinkedToAccessApproval = await server.services.additionalPrivilege.isPrivilegeLinkedToAccessApproval(
-        req.params.privilegeId
-      );
-      if (isLinkedToAccessApproval) {
-        throw new BadRequestError({
+      if (await projectPrivilegeService.isLinkedToAccessApproval(req.params.privilegeId)) {
+        throw new RuleViolationError({
           message: "Cannot update a privilege that was created from an access approval request"
         });
       }
 
-      const { additionalPrivilege: privilege } = await server.services.additionalPrivilege.updateAdditionalPrivilege({
+      const privilege = await projectPrivilegeService.updatePrivilege({
         actor: req.actor,
-        scopeData: {
-          scope: AccessScope.Project,
-          projectId: data.privilege.projectId as string,
-          orgId: req.actor.orgId
-        },
-        data: {
-          ...req.body,
-          ...req.body.type,
-          name: req.body.slug,
-          permissions: req.body.permissions
-            ? // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-              // @ts-ignore-error this is valid ts
-              req.body.permissions
-            : undefined
-        },
-        selector: {
-          id: req.params.privilegeId,
-          actorId: data.privilege.actorUserId,
-          actorType: ActorType.USER
-        }
+        projectId: existing.projectId,
+        target: { type: ActorType.USER, id: existing.actorUserId },
+        privilegeId: req.params.privilegeId,
+        changes: { name: req.body.slug, permissions: req.body.permissions, ...req.body.type }
       });
 
       return {
-        privilege: {
-          ...privilege,
-          userId: data.privilege.actorUserId,
-          projectId: data.privilege.projectId as string,
-          slug: privilege.name
-        }
+        privilege: { ...privilege, userId: existing.actorUserId, projectId: existing.projectId, slug: privilege.name }
       };
     }
   });
@@ -203,40 +183,22 @@ export const registerUserAdditionalPrivilegeRouter = async (server: FastifyZodPr
     },
     onRequest: verifyAuth([AuthMode.JWT]),
     handler: async (req) => {
-      const data = await server.services.convertor.additionalPrivilegeIdToDoc(req.params.privilegeId);
-      if (!data.privilege.actorUserId)
-        throw new NotFoundError({ message: `Privilege with id ${req.params.privilegeId} not found` });
-
-      const isLinkedToAccessApproval = await server.services.additionalPrivilege.isPrivilegeLinkedToAccessApproval(
-        req.params.privilegeId
-      );
-      if (isLinkedToAccessApproval) {
-        throw new BadRequestError({
+      const existing = await findUserPrivilege(req.params.privilegeId);
+      if (await projectPrivilegeService.isLinkedToAccessApproval(req.params.privilegeId)) {
+        throw new RuleViolationError({
           message: "Cannot delete a privilege that was created from an access approval request"
         });
       }
 
-      const { additionalPrivilege: privilege } = await server.services.additionalPrivilege.deleteAdditionalPrivilege({
+      const privilege = await projectPrivilegeService.deletePrivilege({
         actor: req.actor,
-        scopeData: {
-          scope: AccessScope.Project,
-          projectId: data.privilege.projectId as string,
-          orgId: req.actor.orgId
-        },
-        selector: {
-          id: req.params.privilegeId,
-          actorId: data.privilege.actorUserId,
-          actorType: ActorType.USER
-        }
+        projectId: existing.projectId,
+        target: { type: ActorType.USER, id: existing.actorUserId },
+        privilegeId: req.params.privilegeId
       });
 
       return {
-        privilege: {
-          ...privilege,
-          userId: data.privilege.actorUserId,
-          projectId: data.privilege.projectId as string,
-          slug: privilege.name
-        }
+        privilege: { ...privilege, userId: existing.actorUserId, projectId: existing.projectId, slug: privilege.name }
       };
     }
   });
@@ -266,33 +228,19 @@ export const registerUserAdditionalPrivilegeRouter = async (server: FastifyZodPr
     },
     onRequest: verifyAuth([AuthMode.JWT, AuthMode.OAUTH]),
     handler: async (req) => {
-      const { userId, membership } = await server.services.convertor.userMembershipIdToUserId(
-        req.query.projectMembershipId,
-        AccessScope.Project,
-        req.actor.orgId
-      );
+      const { userId, projectId } = await projectPrivilegeService.findUserProjectMembership({
+        orgId: req.actor.orgId,
+        membershipId: req.query.projectMembershipId
+      });
 
-      const { additionalPrivileges: privileges } =
-        await server.services.additionalPrivilege.listAdditionalPrivilegesWithAccessApprovalStatus({
-          actor: req.actor,
-          scopeData: {
-            scope: AccessScope.Project,
-            projectId: membership.scopeProjectId as string,
-            orgId: req.actor.orgId
-          },
-          selector: {
-            actorId: userId,
-            actorType: ActorType.USER
-          }
-        });
+      const privileges = await projectPrivilegeService.listPrivilegesWithApprovalStatus({
+        actor: req.actor,
+        projectId,
+        target: { type: ActorType.USER, id: userId }
+      });
 
       return {
-        privileges: privileges.map((privilege) => ({
-          ...privilege,
-          userId: membership.actorUserId as string,
-          projectId: membership.scopeProjectId as string,
-          slug: privilege.name
-        }))
+        privileges: privileges.map((privilege) => ({ ...privilege, userId, projectId, slug: privilege.name }))
       };
     }
   });
@@ -316,31 +264,17 @@ export const registerUserAdditionalPrivilegeRouter = async (server: FastifyZodPr
     },
     onRequest: verifyAuth([AuthMode.JWT, AuthMode.OAUTH]),
     handler: async (req) => {
-      const data = await server.services.convertor.additionalPrivilegeIdToDoc(req.params.privilegeId);
-      if (!data.privilege.actorUserId)
-        throw new NotFoundError({ message: `Privilege with id ${req.params.privilegeId} not found` });
+      const existing = await findUserPrivilege(req.params.privilegeId);
 
-      const { additionalPrivilege: privilege } = await server.services.additionalPrivilege.getAdditionalPrivilegeById({
+      const privilege = await projectPrivilegeService.getPrivilege({
         actor: req.actor,
-        scopeData: {
-          scope: AccessScope.Project,
-          projectId: data.privilege.projectId as string,
-          orgId: req.actor.orgId
-        },
-        selector: {
-          id: req.params.privilegeId,
-          actorId: data.privilege.actorUserId,
-          actorType: ActorType.USER
-        }
+        projectId: existing.projectId,
+        target: { type: ActorType.USER, id: existing.actorUserId },
+        privilegeId: req.params.privilegeId
       });
 
       return {
-        privilege: {
-          ...privilege,
-          userId: data.privilege.actorUserId,
-          projectId: data.privilege.projectId as string,
-          slug: privilege.name
-        }
+        privilege: { ...privilege, userId: existing.actorUserId, projectId: existing.projectId, slug: privilege.name }
       };
     }
   });

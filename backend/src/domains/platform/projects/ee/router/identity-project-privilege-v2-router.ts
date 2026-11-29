@@ -1,11 +1,11 @@
 import slugify from "@sindresorhus/slugify";
 import { z } from "zod";
 
-import { AccessScope, TemporaryPermissionMode } from "@app/db/schemas";
+import { TemporaryPermissionMode } from "@app/db/schemas";
+import { EntityNotFoundError } from "@app/domains/lib/errors";
 import { ProjectPermissionV2Schema } from "@app/domains/platform/projects/ce/module";
 import { ApiDocsTags, IDENTITY_ADDITIONAL_PRIVILEGE_V2 } from "@app/lib/api-docs";
 import { ActorType, AuthMode } from "@app/lib/auth/actor-types";
-import { NotFoundError } from "@app/lib/errors";
 import { ms } from "@app/lib/ms";
 import { alphaNumericNanoId } from "@app/lib/nanoid";
 import { readLimit, writeLimit } from "@app/server/config/rateLimiter";
@@ -14,7 +14,26 @@ import { slugSchema } from "@app/server/lib/schemas";
 import { verifyAuth } from "@app/server/plugins/auth/verify-auth";
 import { SanitizedIdentityPrivilegeSchema } from "@app/server/routes/sanitizedSchema/identitiy-additional-privilege";
 
-export const registerIdentityProjectAdditionalPrivilegeRouter = async (server: FastifyZodProvider) => {
+import { TProjectPrivilegeService } from "../services/project-privileges/service";
+
+export type TIdentityProjectPrivilegeV2RouterDeps = {
+  projectPrivilegeService: TProjectPrivilegeService;
+};
+
+// Mounted at /api/v2/identity-project-additional-privilege.
+export const registerIdentityProjectPrivilegeV2Router = async (
+  server: FastifyZodProvider,
+  { projectPrivilegeService }: TIdentityProjectPrivilegeV2RouterDeps
+) => {
+  // A privilege named by id, as an identity's.
+  const findIdentityPrivilege = async (privilegeId: string) => {
+    const privilege = await projectPrivilegeService.findPrivilegeById(privilegeId);
+    if (!privilege.actorIdentityId) {
+      throw new EntityNotFoundError({ message: `Identity privilege with id ${privilegeId} not found` });
+    }
+    return { identityId: privilege.actorIdentityId, projectId: privilege.projectId as string };
+  };
+
   server.route({
     method: "POST",
     url: "/",
@@ -66,20 +85,13 @@ export const registerIdentityProjectAdditionalPrivilegeRouter = async (server: F
     },
     onRequest: verifyAuth([AuthMode.JWT, AuthMode.IDENTITY_ACCESS_TOKEN]),
     handler: async (req) => {
-      const { additionalPrivilege: privilege } = await server.services.additionalPrivilege.createAdditionalPrivilege({
+      const privilege = await projectPrivilegeService.createPrivilege({
         actor: req.actor,
-        scopeData: {
-          scope: AccessScope.Project,
-          projectId: req.body.projectId,
-          orgId: req.actor.orgId
-        },
-        data: {
-          actorId: req.body.identityId,
-          actorType: ActorType.IDENTITY,
-          ...req.body.type,
-          name: req.body.slug || slugify(alphaNumericNanoId(8)),
-          permissions: req.body.permissions
-        }
+        projectId: req.body.projectId,
+        target: { type: ActorType.IDENTITY, id: req.body.identityId },
+        name: req.body.slug || slugify(alphaNumericNanoId(8)),
+        permissions: req.body.permissions,
+        temporary: req.body.type
       });
 
       return {
@@ -144,37 +156,21 @@ export const registerIdentityProjectAdditionalPrivilegeRouter = async (server: F
     },
     onRequest: verifyAuth([AuthMode.JWT, AuthMode.IDENTITY_ACCESS_TOKEN]),
     handler: async (req) => {
-      const { privilege: privilegeDoc } = await server.services.convertor.additionalPrivilegeIdToDoc(req.params.id);
+      const { identityId, projectId } = await findIdentityPrivilege(req.params.id);
 
-      if (!privilegeDoc.actorIdentityId) {
-        throw new NotFoundError({ message: `Identity privilege with id ${req.params.id} not found` });
-      }
-
-      const { additionalPrivilege: privilege } = await server.services.additionalPrivilege.updateAdditionalPrivilege({
+      const privilege = await projectPrivilegeService.updatePrivilege({
         actor: req.actor,
-        scopeData: {
-          scope: AccessScope.Project,
-          projectId: privilegeDoc.projectId as string,
-          orgId: req.actor.orgId
-        },
-        selector: {
-          id: req.params.id,
-          actorId: privilegeDoc.actorIdentityId,
-          actorType: ActorType.IDENTITY
-        },
-        data: {
-          ...req.body,
-          name: req.body.slug,
-          ...req.body.type,
-          permissions: req.body.permissions || undefined
-        }
+        projectId,
+        target: { type: ActorType.IDENTITY, id: identityId },
+        privilegeId: req.params.id,
+        changes: { name: req.body.slug, ...req.body.type, permissions: req.body.permissions || undefined }
       });
 
       return {
         privilege: {
           ...privilege,
-          identityId: privilegeDoc.actorIdentityId,
-          projectId: privilegeDoc.projectId as string,
+          identityId,
+          projectId,
           slug: privilege.name
         }
       };
@@ -208,31 +204,20 @@ export const registerIdentityProjectAdditionalPrivilegeRouter = async (server: F
     },
     onRequest: verifyAuth([AuthMode.JWT, AuthMode.IDENTITY_ACCESS_TOKEN]),
     handler: async (req) => {
-      const { privilege: privilegeDoc } = await server.services.convertor.additionalPrivilegeIdToDoc(req.params.id);
+      const { identityId, projectId } = await findIdentityPrivilege(req.params.id);
 
-      if (!privilegeDoc.actorIdentityId) {
-        throw new NotFoundError({ message: `Identity privilege with id ${req.params.id} not found` });
-      }
-
-      const { additionalPrivilege: privilege } = await server.services.additionalPrivilege.deleteAdditionalPrivilege({
+      const privilege = await projectPrivilegeService.deletePrivilege({
         actor: req.actor,
-        scopeData: {
-          scope: AccessScope.Project,
-          projectId: privilegeDoc.projectId as string,
-          orgId: req.actor.orgId
-        },
-        selector: {
-          id: req.params.id,
-          actorId: privilegeDoc.actorIdentityId,
-          actorType: ActorType.IDENTITY
-        }
+        projectId,
+        target: { type: ActorType.IDENTITY, id: identityId },
+        privilegeId: req.params.id
       });
 
       return {
         privilege: {
           ...privilege,
-          identityId: privilegeDoc.actorIdentityId,
-          projectId: privilegeDoc.projectId as string,
+          identityId,
+          projectId,
           slug: privilege.name
         }
       };
@@ -266,31 +251,20 @@ export const registerIdentityProjectAdditionalPrivilegeRouter = async (server: F
     },
     onRequest: verifyAuth([AuthMode.JWT, AuthMode.IDENTITY_ACCESS_TOKEN, AuthMode.OAUTH]),
     handler: async (req) => {
-      const { privilege: privilegeDoc } = await server.services.convertor.additionalPrivilegeIdToDoc(req.params.id);
+      const { identityId, projectId } = await findIdentityPrivilege(req.params.id);
 
-      if (!privilegeDoc.actorIdentityId) {
-        throw new NotFoundError({ message: `Identity privilege with id ${req.params.id} not found` });
-      }
-
-      const { additionalPrivilege: privilege } = await server.services.additionalPrivilege.getAdditionalPrivilegeById({
+      const privilege = await projectPrivilegeService.getPrivilege({
         actor: req.actor,
-        scopeData: {
-          scope: AccessScope.Project,
-          projectId: privilegeDoc.projectId as string,
-          orgId: req.actor.orgId
-        },
-        selector: {
-          id: req.params.id,
-          actorId: privilegeDoc.actorIdentityId,
-          actorType: ActorType.IDENTITY
-        }
+        projectId,
+        target: { type: ActorType.IDENTITY, id: identityId },
+        privilegeId: req.params.id
       });
 
       return {
         privilege: {
           ...privilege,
-          identityId: privilegeDoc.actorIdentityId,
-          projectId: privilegeDoc.projectId as string,
+          identityId,
+          projectId,
           slug: privilege.name
         }
       };
@@ -328,26 +302,17 @@ export const registerIdentityProjectAdditionalPrivilegeRouter = async (server: F
     },
     onRequest: verifyAuth([AuthMode.JWT, AuthMode.IDENTITY_ACCESS_TOKEN, AuthMode.OAUTH]),
     handler: async (req) => {
-      const { id: projectId } = await server.services.convertor.projectSlugToId({
+      const projectId = await projectPrivilegeService.findProjectIdBySlug({
         slug: req.query.projectSlug,
         orgId: req.actor.orgId
       });
 
-      const { additionalPrivilege: privilege } = await server.services.additionalPrivilege.getAdditionalPrivilegeByName(
-        {
-          actor: req.actor,
-          scopeData: {
-            scope: AccessScope.Project,
-            projectId,
-            orgId: req.actor.orgId
-          },
-          selector: {
-            name: req.params.privilegeSlug,
-            actorId: req.query.identityId,
-            actorType: ActorType.IDENTITY
-          }
-        }
-      );
+      const privilege = await projectPrivilegeService.getPrivilegeByName({
+        actor: req.actor,
+        projectId,
+        target: { type: ActorType.IDENTITY, id: req.query.identityId },
+        name: req.params.privilegeSlug
+      });
 
       return {
         privilege: {
@@ -388,17 +353,10 @@ export const registerIdentityProjectAdditionalPrivilegeRouter = async (server: F
     },
     onRequest: verifyAuth([AuthMode.JWT, AuthMode.IDENTITY_ACCESS_TOKEN, AuthMode.OAUTH]),
     handler: async (req) => {
-      const { additionalPrivileges: privileges } = await server.services.additionalPrivilege.listAdditionalPrivileges({
+      const privileges = await projectPrivilegeService.listPrivileges({
         actor: req.actor,
-        scopeData: {
-          scope: AccessScope.Project,
-          projectId: req.query.projectId,
-          orgId: req.actor.orgId
-        },
-        selector: {
-          actorId: req.query.identityId,
-          actorType: ActorType.IDENTITY
-        }
+        projectId: req.query.projectId,
+        target: { type: ActorType.IDENTITY, id: req.query.identityId }
       });
 
       return {
