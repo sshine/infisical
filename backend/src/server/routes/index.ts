@@ -489,7 +489,6 @@ import { orgAssetDALFactory } from "@app/services/org-asset/org-asset-dal";
 import { orgMembershipDALFactory } from "@app/services/org-membership/org-membership-dal";
 import { orgProductStatsDALFactory } from "@app/services/org-product-stats/org-product-stats-dal";
 import { orgProductStatsServiceFactory } from "@app/services/org-product-stats/org-product-stats-service";
-import { incidentContactDALFactory } from "@app/services/org/incident-contacts-dal";
 import { licenseOrgDeletedConsumerFactory } from "@app/services/org/license-org-deleted-consumer";
 import { orgAccessReconcileConsumerFactory } from "@app/services/org/org-access-reconcile-consumer";
 import { orgAccessSweepQueueFactory } from "@app/services/org/org-access-sweep-queue";
@@ -704,7 +703,6 @@ export const registerRoutes = async (
   const orgDAL = orgDALFactory(db);
   const orgMembershipDAL = orgMembershipDALFactory(db);
   const userActivationDAL = userActivationDALFactory(db);
-  const incidentContactDAL = incidentContactDALFactory(db);
 
   const projectDAL = projectDALFactory(db);
   const projectAccessRequestDAL = projectAccessRequestDALFactory(db);
@@ -1530,12 +1528,12 @@ export const registerRoutes = async (
 
   const orgDeletionService = orgDeletionServiceFactory({
     orgDAL,
+    organizationsService,
     projectDAL,
     secretDAL,
     folderDAL,
     reminderService,
-    honeyTokenCleanupService,
-    eventEmitter
+    honeyTokenCleanupService
   });
 
   const userService = userServiceFactory({
@@ -1701,6 +1699,8 @@ export const registerRoutes = async (
   const certificatePolicyDAL = certificatePolicyDALFactory(db);
 
   const orgService = orgServiceFactory({
+    organizationsService,
+    orgDetailsService: domains.organizations.orgDetailsService,
     orgMembershipService: domains.organizations.orgMembershipService,
     membershipService: domains.accessControl.membershipService,
     instanceConfigService,
@@ -1708,7 +1708,6 @@ export const registerRoutes = async (
     actorContextService,
     ssoSessionService,
     orgInviteQuota,
-    auditLogSettingsService,
     userAliasDAL,
     secretV2BridgeDAL,
     licenseService,
@@ -1716,7 +1715,6 @@ export const registerRoutes = async (
     orgDeletionService,
     samlConfigDAL,
     orgDAL,
-    incidentContactDAL,
     tokenService,
     projectDAL,
     projectMembershipDAL,
@@ -5470,7 +5468,7 @@ export const registerRoutes = async (
     await server.register(
       async (v2Server) => {
         await v2Server.register(registerV2EERoutes);
-        await v2Server.register(registerV2Routes);
+        await v2Server.register(registerV2Routes, { domains });
       },
       { prefix: "/api/v2" }
     );

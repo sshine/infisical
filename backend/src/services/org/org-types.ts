@@ -107,8 +107,6 @@ export type TUpdateOrgSsoSettingsDTO = {
   data: Partial<Omit<TOrgSsoSettings, "orgId">>;
 };
 
-export type TUpgradePrivilegeSystemDTO = { orgId: string } & TActorInput;
-
 export type TGetOrgGroupsDTO = { orgId: string } & TActorInput;
 
 export type TFindAllOrgMembersDTO = { orgId: string } & TActorInput;
